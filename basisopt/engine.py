@@ -191,3 +191,4 @@ def prims_from_pyscf(element, basis):
     for sh in gto.uncontract(gto.basis.load(basis, element)):
         prims.setdefault(sh[0], set()).add(sh[1][0])
     return {l: sorted(v, reverse=True) for l, v in prims.items()}
+
