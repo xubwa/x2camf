@@ -54,6 +54,15 @@ vMatrixXd INT_SPH::get_h1e(const string& intType) const
             {
                 auxiliary_1e_list(5) = 0.0;
             }
+            // r^n exp(-a r^2) Z_eff(r)/Z integrals of a numerically treated nuclear model
+            // (identical to auxiliary_1e_list for the point nucleus)
+            VectorXd nuc_1e_list = auxiliary_1e_list;
+            if(nucModel != 0 && intType.find("nuc") != string::npos && intType.find("nucGau") == string::npos)
+            {
+                nuc_1e_list(1) = nuc_radial(2*ll + 1, a1 + a2);
+                nuc_1e_list(3) = nuc_radial(2*ll + 3, a1 + a2);
+                if(ll != 0) nuc_1e_list(5) = nuc_radial(2*ll - 1, a1 + a2);
+            }
             for(int twojj = abs(2*ll-1); twojj <= 2*ll+1; twojj = twojj + 2)
             {
                 double kappa = (twojj + 1.0) * (ll - twojj/2.0);
@@ -62,23 +71,23 @@ vMatrixXd INT_SPH::get_h1e(const string& intType) const
                 
                 if(intType == "s_p_nuc_s_p")
                 {
-                    h1e_single_shell(index_tmp)(ii,jj) = 4*a1*a2 * auxiliary_1e_list(3);
+                    h1e_single_shell(index_tmp)(ii,jj) = 4*a1*a2 * nuc_1e_list(3);
                     if(ll!=0)
-                        h1e_single_shell(index_tmp)(ii,jj) += pow(ll + kappa + 1.0, 2) * auxiliary_1e_list(5) - 2.0*(ll + kappa + 1.0)*(a1 + a2)*auxiliary_1e_list(1);
+                        h1e_single_shell(index_tmp)(ii,jj) += pow(ll + kappa + 1.0, 2) * nuc_1e_list(5) - 2.0*(ll + kappa + 1.0)*(a1 + a2)*nuc_1e_list(1);
                     h1e_single_shell(index_tmp)(ii,jj) *= -atomNumber;
                 }
                 else if(intType == "s_p_nuc_s_p_sf")
                 {
-                    h1e_single_shell(index_tmp)(ii,jj) = 4*a1*a2 * auxiliary_1e_list(3);
+                    h1e_single_shell(index_tmp)(ii,jj) = 4*a1*a2 * nuc_1e_list(3);
                     if(ll!=0)
-                        h1e_single_shell(index_tmp)(ii,jj) += (2*ll*ll + ll) * auxiliary_1e_list(5) - 2.0*ll*(a1 + a2)*auxiliary_1e_list(1);
+                        h1e_single_shell(index_tmp)(ii,jj) += (2*ll*ll + ll) * nuc_1e_list(5) - 2.0*ll*(a1 + a2)*nuc_1e_list(1);
                     h1e_single_shell(index_tmp)(ii,jj) *= -atomNumber;
                 }
                 else if(intType == "s_p_nuc_s_p_sd")
                 {
                     h1e_single_shell(index_tmp)(ii,jj) = 0.0;
                     if(ll!=0)
-                        h1e_single_shell(index_tmp)(ii,jj) += (kappa + 1.0) * auxiliary_1e_list(5);
+                        h1e_single_shell(index_tmp)(ii,jj) += (kappa + 1.0) * nuc_1e_list(5);
                     h1e_single_shell(index_tmp)(ii,jj) *= -atomNumber;
                 }
                 else if(intType == "s_p_s_p" )
@@ -88,7 +97,7 @@ vMatrixXd INT_SPH::get_h1e(const string& intType) const
                         h1e_single_shell(index_tmp)(ii,jj) += pow(ll + kappa + 1.0, 2) * auxiliary_1e_list(0) - 2.0*(ll + kappa + 1.0)*(a1 + a2)*auxiliary_1e_list(2);
                 }
                 else if(intType == "overlap")  h1e_single_shell(index_tmp)(ii,jj) = auxiliary_1e_list(2);
-                else if(intType == "nuc_attra")  h1e_single_shell(index_tmp)(ii,jj) = -atomNumber * auxiliary_1e_list(1);
+                else if(intType == "nuc_attra")  h1e_single_shell(index_tmp)(ii,jj) = -atomNumber * nuc_1e_list(1);
                 else if(intType == "nucGau_attra")
                 {
                     double a_13 = pow(mass_tmp(atomNumber-1),1.0/3.0);

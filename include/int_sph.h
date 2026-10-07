@@ -4,6 +4,7 @@
 #include<Eigen/Dense>
 #include<complex>
 #include<string>
+#include<vector>
 #include"general.h"
 using namespace std;
 using namespace Eigen;
@@ -67,6 +68,9 @@ protected:
     double int2e_get_angularX_RME(const int& two_j1, const int& l1, const int& two_j2, const int& l2, const int& LL, const int& vv, const double& threeJ) const;
     
 
+    /* quadrature for nuc_radial: nodes and weights times (1 - Z_eff/Z) */
+    vector<double> nucQuadR, nucQuadW;
+
 public:
     Matrix<intShell, Dynamic, 1> shell_list;
     Matrix<irrep_jm, Dynamic, 1> irrep_list;
@@ -80,6 +84,20 @@ public:
     ~INT_SPH();
 
     double auxiliary_1e(const int& l, const double& a) const;
+
+    /*
+        Spherical nuclear charge distributions treated by radial quadrature.
+        nucModel: 0 point nucleus (analytic), 1 Fermi (nucP1 = c, nucP2 = a, as in GRASP),
+                  2 Gaussian (nucP1 = exponent xi), 3 uniformly charged sphere (nucP1 = R);
+        lengths in bohr.  Used by get_h1e for "nuc_attra" and "s_p_nuc_s_p*".
+    */
+    int nucModel = 0;
+    double nucP1 = 0.0, nucP2 = 0.0;
+    void set_nuclear_model(const int model, const double p1, const double p2 = 0.0);
+    /* Z_eff(r)/Z = -r V(r)/Z */
+    double nuc_zeff(const double r) const;
+    /* int_0^inf r^n exp(-a r^2) Z_eff(r)/Z dr */
+    double nuc_radial(const int n, const double a) const;
 
     /* Numerical radial integral */
     double numerical_radial(double (*f)(double)) const;

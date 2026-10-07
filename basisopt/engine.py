@@ -140,8 +140,20 @@ def flatten(prims):
     return np.array(shell, dtype=np.int32), np.array(exps), lmax + 1
 
 
+NUCLEAR_MODELS = {'fermi': 1, 'gaussian': 2, 'sphere': 3}
+FM = 1.0 / 52917.721067      # bohr per fm (CODATA 2014, as GRASP2018)
+
+
+def fermi_from_isodata(path):
+    """('fermi', c, a) in bohr from a GRASP isodata file (None for a point nucleus)."""
+    lines = open(path).read().splitlines()
+    val = {lines[i].strip(): float(lines[i + 1]) for i in range(0, len(lines) - 1, 2)}
+    a, c = val['Fermi distribution parameter a:'], val['Fermi distribution parameter c:']
+    return ('fermi', c * FM, a * FM) if c > 0 else None
+
+
 def atom(element, prims, hamiltonian='dc', occ=None, aoc=False, gau_nuc=False,
-         c=LIGHT_SPEED, conv=1e-9, max_iter=100, verbose=0):
+         c=LIGHT_SPEED, conv=1e-9, max_iter=100, verbose=0, nucleus=None):
     """Atomic SCF of `element` in the uncontracted basis `prims` = {l: [exponents]}.
 
     hamiltonian : key of HAMILTONIANS.
@@ -149,6 +161,9 @@ def atom(element, prims, hamiltonian='dc', occ=None, aoc=False, gau_nuc=False,
         ground-state table (open shells: electrons spread evenly over the l shell).
     aoc : average-of-configuration SCF for the open shell instead of the plain
         fractional-occupation SCF.
+    gau_nuc : the built-in Gaussian nucleus (analytic integrals) instead of a point charge.
+    nucleus : ('fermi', c, a), ('gaussian', exponent) or ('sphere', radius), lengths in
+        bohr: nuclear models integrated numerically (exclusive with gau_nuc).
     """
     scf_type, spin_free, gaunt, gauge = HAMILTONIANS[hamiltonian]
     shell, exps, nshell = flatten(prims)
@@ -161,7 +176,10 @@ def atom(element, prims, hamiltonian='dc', occ=None, aoc=False, gau_nuc=False,
             raw = libx2camf.atom_scf(charge(element), nshell, len(shell), verbose, shell, exps,
                                      speed_of_light=c, scf_type=scf_type, spin_free=spin_free,
                                      gaunt=gaunt, gauge=gauge, gau_nuc=gau_nuc, aoc=aoc,
-                                     occ_file=occ_file, conv=conv, max_iter=max_iter)
+                                     occ_file=occ_file, conv=conv, max_iter=max_iter,
+                                     nuc_model=NUCLEAR_MODELS[nucleus[0]] if nucleus else 0,
+                                     nuc_p1=nucleus[1] if nucleus else 0.0,
+                                     nuc_p2=nucleus[2] if nucleus and len(nucleus) > 2 else 0.0)
     return AtomResult(element, {l: list(exps[shell == l]) for l in range(nshell)},
                       hamiltonian, raw)
 

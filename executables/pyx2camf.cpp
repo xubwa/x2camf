@@ -6,6 +6,7 @@
 #include <Eigen/LU>
 #include <bitset>
 #include <vector>
+#include <limits>
 #include <iostream>
 #include <pybind11/eigen.h>
 #include <pybind11/pybind11.h>
@@ -253,6 +254,8 @@ vector<MatrixXd> pcc_K(const int input_string, const int atom_number,
 //            2: X2C-1e HF with the X2CAMF spin-orbit integrals of a preceding 4c DHF added
 //               to the one-electron Hamiltonian (the recipe of the "-SO" contracted sets)
 //   occ_file: file searched for "%occAMFI_<ATOM>"; default occupations when not found.
+//   nuc_model: 0 = point or (gau_nuc) the built-in Gaussian nucleus; 1 Fermi (c, a),
+//              2 Gaussian (exponent), 3 uniform sphere (radius), by radial quadrature (bohr).
 py::dict atom_scf(const int atom_number, const int nshell, const int nbas, const int printLevel,
                   const Eigen::MatrixXi &shell, const Eigen::MatrixXd &exp_a,
                   const double speed_of_light = SPEED_OF_LIGHT_DEFAULT,
@@ -260,12 +263,18 @@ py::dict atom_scf(const int atom_number, const int nshell, const int nbas, const
                   const bool gaunt = false, const bool gauge = false,
                   const bool gau_nuc = false, const bool aoc = false,
                   const std::string occ_file = "input", const double conv = 1e-9,
-                  const int max_iter = 100)
+                  const int max_iter = 100, const int nuc_model = 0,
+                  const double nuc_p1 = 0.0, const double nuc_p2 = 0.0)
 {
     speedOfLight = speed_of_light;
     const bool twoC = (scf_type != 0);
     const bool allint = true, renormS = false;
     INT_SPH intor(atom_number, nshell, nbas, shell, exp_a);
+    if (nuc_model != 0)
+    {
+        if (gau_nuc) throw std::invalid_argument("atom_scf: nuc_model and gau_nuc are exclusive");
+        intor.set_nuclear_model(nuc_model, nuc_p1, nuc_p2);
+    }
     auto make = [&](bool sf, bool two_c, bool g1, bool g2) -> DHF_SPH* {
         if (aoc) return new DHF_SPH_CA(intor, occ_file, printLevel, sf, two_c, g1, g2, allint, gau_nuc);
         return new DHF_SPH(intor, occ_file, printLevel, sf, two_c, g1, g2, allint, gau_nuc);
@@ -323,7 +332,8 @@ py::dict atom_scf(const int atom_number, const int nshell, const int nbas, const
         blocks.append(b);
     }
     res["blocks"] = blocks;
-    res["e_scf"] = scfer->ene_scf;
+    // ene_scf is only evaluated by runSCF on convergence
+    res["e_scf"] = scfer->is_converged() ? scfer->ene_scf : std::numeric_limits<double>::quiet_NaN();
     res["converged"] = scfer->is_converged();
     delete scfer;
     return res;
@@ -357,5 +367,6 @@ PYBIND11_MODULE(libx2camf, m)
           py::arg("gaunt") = false, py::arg("gauge") = false,
           py::arg("gau_nuc") = false, py::arg("aoc") = false,
           py::arg("occ_file") = "input", py::arg("conv") = 1e-9,
-          py::arg("max_iter") = 100);
+          py::arg("max_iter") = 100, py::arg("nuc_model") = 0,
+          py::arg("nuc_p1") = 0.0, py::arg("nuc_p2") = 0.0);
 }

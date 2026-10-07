@@ -7,6 +7,7 @@
 #include<complex>
 #include<omp.h>
 #include<vector>
+#include<algorithm>
 #include "element.h"
 #include"int_sph.h"
 using namespace std;
@@ -108,6 +109,110 @@ atomNumber(atom_number), size_gtoc(nbas), size_gtou(nbas), size_shell(nshell)
 
 INT_SPH::~INT_SPH()
 {
+}
+
+
+/*
+    Nuclear charge distributions treated by radial quadrature
+*/
+namespace
+{
+    /* sum_{n>=1} (-1)^n exp(n f) / n^k, k = 2, 3, for f <= 0 (ES of GRASP) */
+    void fermi_series(const double f, double& s2, double& s3)
+    {
+        s2 = 0.0; s3 = 0.0;
+        double fase = 1.0;
+        for(int n = 1; n < 100000; n++)
+        {
+            fase = -fase;
+            double term2 = fase*exp(n*f)/n/n, last = s2;
+            s2 += term2;
+            s3 += term2/n;
+            if(abs(s2) == abs(last)) break;
+        }
+    }
+}
+
+double INT_SPH::nuc_zeff(const double r) const
+{
+    if(nucModel == 1)
+    {
+        // Fermi distribution rho ~ 1/(1+exp((r-c)/a)); closed form of NUCPOT in GRASP
+        const double c = nucP1, a = nucP2, abc = a/c, abc2 = abc*abc, abc3 = abc2*abc;
+        const double pi2 = M_PI*M_PI;
+        double s2, s3, s2m, s3m;
+        fermi_series(-c/a, s2m, s3m);
+        const double dmsas = -6.0*abc3*s3m, en = 1.0 + abc2*pi2 + dmsas, rbc = r/c;
+        if(rbc <= 1.0)
+        {
+            fermi_series((r - c)/a, s2, s3);
+            return (dmsas + 6.0*abc3*s3 + rbc*(1.5 + 0.5*pi2*abc2 - 3.0*abc2*s2 - 0.5*rbc*rbc))/en;
+        }
+        else
+        {
+            fermi_series(-(r - c)/a, s2, s3);
+            return 1.0 + 3.0*abc2*(rbc*s2 + 2.0*abc*s3)/en;
+        }
+    }
+    else if(nucModel == 2) return erf(sqrt(nucP1)*r);
+    else if(nucModel == 3) return r < nucP1 ? 0.5*r/nucP1*(3.0 - r*r/nucP1/nucP1) : 1.0;
+    else return 1.0;
+}
+
+void INT_SPH::set_nuclear_model(const int model, const double p1, const double p2)
+{
+    nucModel = model; nucP1 = p1; nucP2 = p2;
+    nucQuadR.clear(); nucQuadW.clear();
+    if(model == 0) return;
+    // range beyond which Z_eff = Z to machine precision, and the length scale to resolve
+    double rcut, scale;
+    if(model == 1) { rcut = p1 + 45.0*p2; scale = p2; }
+    else if(model == 2) { rcut = 7.0/sqrt(p1); scale = 0.25/sqrt(p1); }
+    else { rcut = p1; scale = p1/32.0; }
+    // panels: uniform ones resolving the distribution, refined dyadically towards r = 0
+    // for the integrands with very large Gaussian exponents
+    vector<double> edges;
+    const int nuni = (int)ceil(rcut/scale);
+    for(int i = 1; i <= nuni; i++) edges.push_back(rcut*i/nuni);
+    for(double x = rcut/nuni/2.0; x > rcut*1e-14; x /= 2.0) edges.push_back(x);
+    edges.push_back(0.0);
+    sort(edges.begin(), edges.end());
+    // 16-point Gauss-Legendre nodes by Newton iteration
+    const int ngl = 16;
+    double xg[ngl], wg[ngl];
+    for(int i = 0; i < ngl; i++)
+    {
+        double x = cos(M_PI*(i + 0.75)/(ngl + 0.5)), dp = 1.0;
+        for(int it = 0; it < 100; it++)
+        {
+            double p0 = 1.0, p1_ = x;
+            for(int k = 2; k <= ngl; k++) { double p2_ = ((2*k - 1)*x*p1_ - (k - 1)*p0)/k; p0 = p1_; p1_ = p2_; }
+            dp = ngl*(x*p1_ - p0)/(x*x - 1.0);
+            double dx = p1_/dp;
+            x -= dx;
+            if(abs(dx) < 1e-16) break;
+        }
+        xg[i] = x; wg[i] = 2.0/((1.0 - x*x)*dp*dp);
+    }
+    for(size_t ip = 0; ip + 1 < edges.size(); ip++)
+    {
+        const double lo = edges[ip], hi = edges[ip+1];
+        for(int i = 0; i < ngl; i++)
+        {
+            const double r = 0.5*(hi + lo) + 0.5*(hi - lo)*xg[i];
+            nucQuadR.push_back(r);
+            nucQuadW.push_back(0.5*(hi - lo)*wg[i]*(1.0 - nuc_zeff(r)));
+        }
+    }
+}
+
+double INT_SPH::nuc_radial(const int n, const double a) const
+{
+    // point-nucleus integral minus the part screened inside the nucleus
+    double corr = 0.0;
+    for(size_t i = 0; i < nucQuadR.size(); i++)
+        corr += nucQuadW[i]*pow(nucQuadR[i], n)*exp(-a*nucQuadR[i]*nucQuadR[i]);
+    return auxiliary_1e(n, a) - corr;
 }
 
 
