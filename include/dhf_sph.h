@@ -79,6 +79,7 @@ public:
     vMatrixXd get_density();
     vMatrixXd get_density_fw();
     vVectorXd get_occNumber();
+    bool is_converged() const { return converged; }
     vMatrixXd get_X();
     vMatrixXd get_R();
     vMatrixXd get_X_normalized();

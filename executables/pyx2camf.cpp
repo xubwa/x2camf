@@ -246,6 +246,89 @@ vector<MatrixXd> pcc_K(const int input_string, const int atom_number,
 }
 
 
+// Atomic SCF driver for basis-set work: returns the SCF energy and, for each kappa block,
+// the spinor energies, coefficients and occupations (electronic solutions only).
+//   scf_type 0: 4c DHF (Dirac-Coulomb, optionally Gaunt/gauge; spin-free if spin_free)
+//            1: X2C-1e HF (spin-free if spin_free)
+//            2: X2C-1e HF with the X2CAMF spin-orbit integrals of a preceding 4c DHF added
+//               to the one-electron Hamiltonian (the recipe of the "-SO" contracted sets)
+//   occ_file: file searched for "%occAMFI_<ATOM>"; default occupations when not found.
+py::dict atom_scf(const int atom_number, const int nshell, const int nbas, const int printLevel,
+                  const Eigen::MatrixXi &shell, const Eigen::MatrixXd &exp_a,
+                  const double speed_of_light = SPEED_OF_LIGHT_DEFAULT,
+                  const int scf_type = 0, const bool spin_free = false,
+                  const bool gaunt = false, const bool gauge = false,
+                  const bool gau_nuc = false, const bool aoc = false,
+                  const std::string occ_file = "input", const double conv = 1e-9,
+                  const int max_iter = 100)
+{
+    speedOfLight = speed_of_light;
+    const bool twoC = (scf_type != 0);
+    const bool allint = true, renormS = false;
+    INT_SPH intor(atom_number, nshell, nbas, shell, exp_a);
+    auto make = [&](bool sf, bool two_c, bool g1, bool g2) -> DHF_SPH* {
+        if (aoc) return new DHF_SPH_CA(intor, occ_file, printLevel, sf, two_c, g1, g2, allint, gau_nuc);
+        return new DHF_SPH(intor, occ_file, printLevel, sf, two_c, g1, g2, allint, gau_nuc);
+    };
+    DHF_SPH *scfer;
+    if (scf_type == 0) scfer = make(spin_free, false, gaunt, gauge);
+    else if (scf_type == 1) scfer = make(spin_free, true, false, false);
+    else if (scf_type == 2)
+    {
+        scfer = make(false, true, false, false);
+        DHF_SPH *scfer2 = new DHF_SPH(intor, occ_file, printLevel, false, false, gaunt, gauge, allint, gau_nuc);
+        scfer2->convControl = conv;
+        scfer2->maxIter = max_iter;
+        scfer2->runSCF(false, renormS);
+        vMatrixXd h1e = scfer->get_h1e_4c();
+        vMatrixXd amfso = scfer2->get_amfi_unc(intor, false, "partialFock", gaunt, gauge);
+        for (int ir = 0; ir < h1e.rows(); ir++) h1e(ir) += amfso(ir);
+        scfer->set_h1e_4c(h1e);
+        delete scfer2;
+    }
+    else throw std::invalid_argument("atom_scf: scf_type must be 0, 1 or 2");
+    scfer->convControl = conv;
+    scfer->maxIter = max_iter;
+    scfer->runSCF(twoC, renormS);
+
+    py::dict res;
+    py::list blocks;
+    vMatrixXd ovlp = scfer->get_overlap_4c();
+    vMatrixXd fock = scfer->get_fock_4c();
+    vMatrixXd h1e = scfer->get_h1e_4c();
+    vMatrixXd den = scfer->get_density();
+    vVectorXd occ = scfer->get_occNumber();
+    for (int ir = 0; ir < scfer->irrep_list.rows(); ir += scfer->irrep_list(ir).two_j + 1)
+    {
+        const int n = scfer->irrep_list(ir).size;
+        py::dict b;
+        b["l"] = scfer->irrep_list(ir).l;
+        b["two_j"] = scfer->irrep_list(ir).two_j;
+        b["exp"] = intor.shell_list(scfer->irrep_list(ir).l).exp_a;
+        if (twoC)
+        {
+            b["e"] = VectorXd(scfer->ene_orb(ir));
+            b["c"] = MatrixXd(scfer->coeff(ir));
+        }
+        else
+        {
+            b["e"] = VectorXd(scfer->ene_orb(ir).tail(n));
+            b["c"] = MatrixXd(scfer->coeff(ir).rightCols(n));
+        }
+        b["occ"] = VectorXd(occ(ir));
+        b["ovlp"] = ovlp(ir);
+        b["fock"] = fock(ir);
+        b["h1e"] = h1e(ir);
+        b["den"] = den(ir);
+        blocks.append(b);
+    }
+    res["blocks"] = blocks;
+    res["e_scf"] = scfer->ene_scf;
+    res["converged"] = scfer->is_converged();
+    delete scfer;
+    return res;
+}
+
 
 PYBIND11_MODULE(libx2camf, m)
 {
@@ -266,4 +349,13 @@ PYBIND11_MODULE(libx2camf, m)
           py::arg("nshell"), py::arg("nbas"), py::arg("printLevel"),
           py::arg("shell"), py::arg("exp_a"),
           py::arg("speed_of_light") = SPEED_OF_LIGHT_DEFAULT);
+    m.def("atom_scf", &atom_scf, "Atomic SCF: energy, spinor energies and coefficients per kappa",
+          py::arg("atom_number"), py::arg("nshell"), py::arg("nbas"), py::arg("printLevel"),
+          py::arg("shell"), py::arg("exp_a"),
+          py::arg("speed_of_light") = SPEED_OF_LIGHT_DEFAULT,
+          py::arg("scf_type") = 0, py::arg("spin_free") = false,
+          py::arg("gaunt") = false, py::arg("gauge") = false,
+          py::arg("gau_nuc") = false, py::arg("aoc") = false,
+          py::arg("occ_file") = "input", py::arg("conv") = 1e-9,
+          py::arg("max_iter") = 100);
 }

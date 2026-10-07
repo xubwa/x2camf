@@ -19,9 +19,12 @@ set(SHARED_SRC
 
 #set(CMAKE_CXX_FLAGS "-fPIC")
 
-add_subdirectory(pybind11)
+# The submodules are not checked out in a linked worktree: allow pointing at existing copies.
+set(PYBIND11_DIR "${CMAKE_SOURCE_DIR}/pybind11" CACHE PATH "pybind11 source directory")
+set(EIGEN_DIR "${CMAKE_SOURCE_DIR}/eigen" CACHE PATH "Eigen source directory")
+add_subdirectory(${PYBIND11_DIR} pybind11)
 include_directories(include)
-include_directories(eigen)
+include_directories(${EIGEN_DIR})
 #link_libraries(Eigen3::Eigen)
 link_libraries(OpenMP::OpenMP_CXX)
 
