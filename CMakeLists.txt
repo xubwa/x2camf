@@ -31,6 +31,10 @@ link_libraries(OpenMP::OpenMP_CXX)
 add_library(shared_objects OBJECT ${SHARED_SRC})
 
 pybind11_add_module(libx2camf ${SHARED_SRC} executables/pyx2camf.cpp)
+# Link the C++ runtime statically and write no compiler RPATH: a shared libstdc++ of the
+# build compiler, loaded before numpy, hides the newer one numpy needs (GLIBCXX not found).
+target_link_options(libx2camf PRIVATE -static-libstdc++ -static-libgcc)
+set_target_properties(libx2camf PROPERTIES SKIP_BUILD_RPATH TRUE)
 # add_executable(amf_pyscf $<TARGET_OBJECTS:shared_objects> executables/pyscf_interface.cpp)
 
 # 

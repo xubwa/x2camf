@@ -1,5 +1,6 @@
-from x2camf import libx2camf
+# numpy (through pyscf) first: see the note on the C++ runtime in CMakeLists.txt
 from pyscf import gto, lib
+from x2camf import libx2camf
 from pyscf.data import elements
 from pyscf.x2c import x2c
 from pyscf.gto import mole
